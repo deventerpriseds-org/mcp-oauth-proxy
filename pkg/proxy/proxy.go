@@ -503,7 +503,7 @@ func validateUpstreamHeader(name, value string) error {
 		return fmt.Errorf("upstream header: UPSTREAM_HEADER_NAME and UPSTREAM_HEADER_VALUE must be set together")
 	}
 	for _, r := range name {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", r)) {
+		if !isHeaderTokenRune(r) {
 			return fmt.Errorf("upstream header: %q is not a valid header name", name)
 		}
 	}
@@ -619,4 +619,14 @@ func ParseScopesSupported(envScopes string) []string {
 		}
 	}
 	return scopesSupported
+}
+
+// isHeaderTokenRune reports whether r is an RFC 9110 tchar (the characters allowed in a header name).
+func isHeaderTokenRune(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return true
+	default:
+		return strings.ContainsRune("!#$%&'*+-.^_`|~", r)
+	}
 }
