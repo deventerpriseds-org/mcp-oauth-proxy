@@ -78,6 +78,10 @@ func NewOAuthProxy(config *types.Config) (*OAuthProxy, error) {
 		return nil, fmt.Errorf("invalid mode: %s", config.Mode)
 	}
 
+	if err := validateUpstreamHeader(config.UpstreamHeaderName, config.UpstreamHeaderValue); err != nil {
+		return nil, err
+	}
+
 	if config.Mode == ModeProxy {
 		if u, err := url.Parse(config.MCPServerURL); err != nil || u.Scheme != "http" && u.Scheme != "https" {
 			return nil, fmt.Errorf("invalid MCP server URL: %w", err)
@@ -421,17 +425,7 @@ func (p *OAuthProxy) mcpProxyHandler(w http.ResponseWriter, r *http.Request, nex
 		// Create reverse proxy
 		proxy := &httputil.ReverseProxy{
 			Director: func(req *http.Request) {
-				req.Header.Del("Authorization")
-				req.Header.Set("X-Forwarded-Host", req.Host)
-				req.Header.Set("X-Forwarded-Proto", req.URL.Scheme)
-
-				newURL, _ := url.Parse(targetURL)
-				req.URL.Scheme = newURL.Scheme
-				req.URL.Host = newURL.Host
-				req.Host = newURL.Host
-
-				// Add forwarded headers from token props
-				setHeaders(req.Header, tokenInfo.Props)
+				p.prepareUpstreamRequest(req, targetURL, tokenInfo.Props)
 			},
 			ModifyResponse: func(resp *http.Response) error {
 				// Rewrite Location header to use proxy host instead of downstream server host
@@ -463,6 +457,70 @@ func (p *OAuthProxy) mcpProxyHandler(w http.ResponseWriter, r *http.Request, nex
 		// Serve the proxied request
 		proxy.ServeHTTP(w, r)
 	}
+}
+
+// prepareUpstreamRequest rewrites a client request for the upstream MCP server (the reverse proxy's
+// Director). Lifted out of the closure unchanged by the EnterpriseDS fork so it can be tested.
+func (p *OAuthProxy) prepareUpstreamRequest(req *http.Request, targetURL string, props map[string]any) {
+	req.Header.Del("Authorization")
+	req.Header.Set("X-Forwarded-Host", req.Host)
+	req.Header.Set("X-Forwarded-Proto", req.URL.Scheme)
+
+	newURL, _ := url.Parse(targetURL)
+	req.URL.Scheme = newURL.Scheme
+	req.URL.Host = newURL.Host
+	req.Host = newURL.Host
+
+	// Add forwarded headers from token props
+	setHeaders(req.Header, props)
+
+	// EnterpriseDS fork: the upstream's own credential, set (not added) so a value the client sent
+	// under the same name never reaches the upstream.
+	setUpstreamHeader(req.Header, p.config.UpstreamHeaderName, p.config.UpstreamHeaderValue)
+}
+
+// reservedUpstreamHeaders cannot be used as the static upstream header: the proxy itself owns them
+// (identity from the verified token, routing, and the caller's own bearer, which is stripped).
+var reservedUpstreamHeaders = map[string]bool{
+	"Authorization":            true,
+	"Host":                     true,
+	"X-Forwarded-User":         true,
+	"X-Forwarded-Email":        true,
+	"X-Forwarded-Name":         true,
+	"X-Forwarded-Access-Token": true,
+	"X-Forwarded-Host":         true,
+	"X-Forwarded-Proto":        true,
+}
+
+// validateUpstreamHeader: both empty is the default (no header). A name without a value, a value
+// without a name, a name that is not an RFC 9110 token, or a reserved name refuses to start, so a
+// misconfiguration is loud at boot instead of a silent 401 from the upstream on every call.
+func validateUpstreamHeader(name, value string) error {
+	if name == "" && value == "" {
+		return nil
+	}
+	if name == "" || strings.TrimSpace(value) == "" {
+		return fmt.Errorf("upstream header: UPSTREAM_HEADER_NAME and UPSTREAM_HEADER_VALUE must be set together")
+	}
+	for _, r := range name {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", r)) {
+			return fmt.Errorf("upstream header: %q is not a valid header name", name)
+		}
+	}
+	if reservedUpstreamHeaders[http.CanonicalHeaderKey(name)] {
+		return fmt.Errorf("upstream header: %q is reserved by the proxy", name)
+	}
+	if strings.ContainsAny(value, "\r\n") {
+		return fmt.Errorf("upstream header: value must not contain a line break")
+	}
+	return nil
+}
+
+func setUpstreamHeader(header http.Header, name, value string) {
+	if name == "" {
+		return
+	}
+	header.Set(name, value)
 }
 
 func setHeaders(header http.Header, props map[string]any) {

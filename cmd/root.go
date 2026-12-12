@@ -33,6 +33,11 @@ type RootCmd struct {
 	ScopesSupported string `name:"scopes-supported" env:"SCOPES_SUPPORTED" usage:"Comma-separated list of supported OAuth scopes (e.g., 'openid,profile,email')" required:"true"`
 	MCPServerURL    string `name:"mcp-server-url" env:"MCP_SERVER_URL" usage:"URL of the MCP server to proxy requests to" required:"true"`
 
+	// EnterpriseDS fork: a static credential the upstream MCP server requires, added to every proxied
+	// request so an upstream on the public internet can tell the proxy's calls from anyone else's.
+	UpstreamHeaderName  string `name:"upstream-header-name" env:"UPSTREAM_HEADER_NAME" usage:"Optional header name added to every proxied request (proxy mode only)"`
+	UpstreamHeaderValue string `name:"upstream-header-value" env:"UPSTREAM_HEADER_VALUE" usage:"Value for upstream-header-name (keep it in a secret)"`
+
 	// Security configuration
 	EncryptionKey string `name:"encryption-key" env:"ENCRYPTION_KEY" usage:"Base64-encoded 32-byte AES-256 key for encrypting sensitive data (optional)"`
 
@@ -74,6 +79,9 @@ func (c *RootCmd) Run(cobraCmd *cobra.Command, args []string) error {
 		EncryptionKey:     c.EncryptionKey,
 		Mode:              c.Mode,
 		RoutePrefix:       c.RoutePrefix,
+
+		UpstreamHeaderName:  c.UpstreamHeaderName,
+		UpstreamHeaderValue: c.UpstreamHeaderValue,
 	}
 
 	// Validate configuration

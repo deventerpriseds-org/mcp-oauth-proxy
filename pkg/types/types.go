@@ -28,6 +28,10 @@ type Config struct {
 	MCPPaths             []string
 	APIKeyAuthWebhookURL string
 	MCPServerID          string
+	// EnterpriseDS fork: one static header added to every request proxied upstream (proxy mode only).
+	// Empty name = no header (the default; existing deployments are unchanged).
+	UpstreamHeaderName  string
+	UpstreamHeaderValue string
 }
 
 // TokenData represents stored token data for OAuth 2.1 compliance
