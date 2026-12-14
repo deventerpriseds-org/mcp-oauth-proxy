@@ -12,5 +12,5 @@
 | V4 | CONFIRMED | M5 by hand (`RevokeToken(newRefreshToken)`): FAIL TestRefreshGrantKeepsNewTokenAndRevokesOld (REFRESH-KILLS-NEW-TOKEN, :69) and TestRefreshChainCarriesIdentityScopeAndRefusesReplay (REVOKE-WRONG-TOKEN, :182). Restored with git checkout; status clean. |
 | V5 | PENDING | |
 | V6 | PENDING | |
-| a  | PENDING | |
-| b  | PENDING | |
+| a  | CONFIRMED | O2 (token.go:331 new row `ExpiresAt: time.Now()`): FAIL :200 NEW-ACCESS-REJECTED "token has expired". Old-access-stays-valid isolated via pkg/db/db.go:291 refresh-branch no-op (`1 = 0 AND`): FAIL :203 OLD-ACCESS-STILL-VALID (+ :82 OLD-REFRESH-NOT-RETIRED). Dropping the handler revoke call: FAIL :182 REVOKE-WRONG-TOKEN + :82. Comment-only control on token.go: ok. All restored; tree clean. TokenManager.validateAccessToken checks Revoked and ExpiresAt (pkg/tokens/manager.go:124-131). |
+| b  | CONFIRMED | MUTATION-refresh-rotation.md M7 = born-expired access token, FIRED in TestRefreshChainCarriesIdentityScopeAndRefusesReplay, control EQUIVALENT. My run: same test fails at :200; comment-only control ok. Consistent. |
