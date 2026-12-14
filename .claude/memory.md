@@ -22,3 +22,11 @@
 - Known pre-existing gaps (follow-up, not done): concurrent replay of one old refresh token partly succeeds
   (check-then-revoke not atomic); failed revoke only logged; cookie path `validate.refreshAccessToken` never
   revokes the old row; wrong-client `invalid_grant` is 400 vs 401 elsewhere; UI-flow token 1h.
+
+## 2026-12-14 -- refresh-rotation fix: independent ACs + loop 3
+- Independent AC pass (33 ACs, docs/qc-evidence/AC-refresh-rotation.md) found MUST ACs covered only by deleted throwaway tests.
+  Added committed tests (chain+replay, identity/scope, wrong client, store-failure-no-revoke, TokenManager validation).
+  Mutations M1-M7 all FIRED with control (docs/qc-evidence/MUTATION-refresh-rotation.md). Verifier loop 3: 6/6 claims hold.
+- Known behaviour change (G-4): a refresh now also invalidates the PREVIOUS access token (same row). Standard rotation.
+- PR #2 head 51ac223, CI green (sqlite, postgres, build). NOT merged, NOT deployed, NOT confirmed live.
+- Owner 2026-12-14 asked for the logouts to stop "whatever that option is"; the merge awaits his approval click.
