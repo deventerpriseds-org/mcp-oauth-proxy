@@ -12,6 +12,7 @@
 | M4 | client-ownership check disabled (AC-15) | TestRefreshWrongClientDoesNotBurnOwnersToken | FIRED (control EQUIVALENT), exit 0 |
 | M5 | the ORIGINAL production bug: revoke the NEW refresh token (regression) | TestRefreshChainCarriesIdentityScopeAndRefusesReplay | FIRED (control EQUIVALENT), exit 0 |
 | M6 | revoked-token check disabled, so replay succeeds (AC-13/28) | TestRefreshChainCarriesIdentityScopeAndRefusesReplay | FIRED (control EQUIVALENT), exit 0 |
+| M7 | new access token born expired (`ExpiresAt: time.Now()`) -- verifier loop 3 O2, previously INERT (AC-5) | TestRefreshChainCarriesIdentityScopeAndRefusesReplay (TokenManager check) | FIRED (control EQUIVALENT), exit 0 |
 
 Not covered here (pre-existing, follow-up ACT:refresh-rotation-hardening): concurrent replay race (AC-26),
 reuse detection, cookie refresh path, revoke-failure handling, Postgres-only test run, and the AC file's
