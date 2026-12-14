@@ -1,9 +1,11 @@
 // WHAT:       proves a refresh_token grant hands the client a USABLE token and retires the OLD one.
 // WHY:        handleRefreshTokenGrant reassigned `refreshToken` to the NEW value before calling
-//             RevokeToken(refreshToken), so every refresh revoked the token it had just issued.
-//             Measured 2026-12-13 on the live obot_oauth_huddle_pg_mcp_write tokens table: 30 of 30
-//             refreshed rows were revoked 0.0s after creation, while every pre-refresh row stayed live.
-//             That is the "Claude connector keeps needing a refresh" symptom.
+//
+//	RevokeToken(refreshToken), so every refresh revoked the token it had just issued.
+//	Measured 2026-12-13 on the live obot_oauth_huddle_pg_mcp_write tokens table: 30 of 30
+//	refreshed rows were revoked 0.0s after creation, while every pre-refresh row stayed live.
+//	That is the "Claude connector keeps needing a refresh" symptom.
+//
 // SUPERSEDES: nothing.  SUPERSEDED-BY: nothing -- current.
 // EVIDENCE:   nexus-hub db-query.yml run 49138725734 (token_data, revoked_at - created_at = 0.0s).
 package token
