@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/obot-platform/mcp-oauth-proxy/pkg/db"
+	"github.com/obot-platform/mcp-oauth-proxy/pkg/tokens"
 	"github.com/obot-platform/mcp-oauth-proxy/pkg/types"
 )
 
@@ -163,6 +164,12 @@ func TestRefreshChainCarriesIdentityScopeAndRefusesReplay(t *testing.T) {
 	store, rt := seed(t)
 	rec := &recordingStore{TokenStore: store}
 	h := NewHandler(rec)
+	// AC-5/AC-11 through the REAL validator the MCP proxy uses, not only the store flag: catches a
+	// refresh that returns a token born expired or otherwise rejected (verifier loop 3, mutation O2).
+	tm, err := tokens.NewTokenManager(store)
+	if err != nil {
+		t.Fatalf("NewTokenManager: %v", err)
+	}
 
 	prevAccess := "u1:g1:seedaccess"
 	for i := 1; i <= 3; i++ {
@@ -188,6 +195,12 @@ func TestRefreshChainCarriesIdentityScopeAndRefusesReplay(t *testing.T) {
 		}
 		if row.UserID != "u1" || row.GrantID != "g1" || row.ClientID != "c1" || row.Scope != "mcp" {
 			t.Fatalf("IDENTITY-NOT-CARRIED: refresh #%d row %+v", i, row)
+		}
+		if _, err := tm.GetTokenInfo(resp.AccessToken); err != nil {
+			t.Fatalf("NEW-ACCESS-REJECTED: refresh #%d new access token fails validation: %v", i, err)
+		}
+		if _, err := tm.GetTokenInfo(prevAccess); err == nil {
+			t.Fatalf("OLD-ACCESS-STILL-VALID: refresh #%d previous access token still validates", i)
 		}
 		if old, err := store.GetToken(prevAccess); err != nil || !old.Revoked {
 			t.Fatalf("OLD-ACCESS-NOT-RETIRED: refresh #%d previous access token still live (err=%v)", i, err)
