@@ -121,6 +121,12 @@ No latency bound was stated. Proposed default for the owner to confirm: one refr
 O(1) queries. The diff adds no query. AC-32: the handler issues no more DB calls than on `origin/main`
 (fake-store call count equal before and after). Tag: MUST, cheap.
 
+### Live (added in pass 2; derived from the brief's production symptom, not from the VERIFY files)
+
+| # | Given / When / Then | Tag | Observed via |
+|---|---|---|---|
+| AC-33 | After the fix is merged AND deployed, the live tokens table shows no row with `revoked_at - created_at < 1s`. Rows created by a refresh stay `revoked=false` until their own successor exists. A Claude and a ChatGPT connector each survive at least one real refresh without a re-auth prompt, as confirmed by the owner. | MUST, and the only verdict that closes the production report | the same db-query route that produced the 30/30 measurement, plus the owner's confirmation |
+
 
 ## 2. Spelling table (refresh-token request inputs)
 
@@ -183,7 +189,97 @@ token now returns 401 instead of 200). Every other row should produce the same v
 
 
 ## 3. Coverage map (written only after 1-2)
-(pending)
+
+Read after sections 1-2 were committed and pushed (`cce50ac`): `refresh_rotation_test.go`,
+`VERIFY-refresh-rotation-1.md` (claims C1-C6 at `cda56de`), and `VERIFY-refresh-rotation-2.md`
+(C1-C6 at `1460b6d`). The branch head is now `6cd950c`, and `git diff 1460b6d 6cd950c -- pkg/` is
+empty, so the verdicts carry.
+
+Three kinds of evidence, which are NOT equal:
+- **TEST** = the committed `TestRefreshGrantKeepsNewTokenAndRevokesOld`. Durable: it runs in CI forever.
+- **V1-Cn / V2-Cn** = a verifier claim. Where it rests on a throwaway test, the evidence was deleted
+  after the run. It proves the behaviour at that SHA, and nothing guards it afterwards.
+- **PROBE** = my own throwaway test, run 2026-12-14 on `6cd950c`
+  (`go test ./pkg/oauth/token/ -run ACProbe -v`), deleted afterwards. The outputs are quoted.
+
+Observed: `go test ./pkg/oauth/token/ -run Refresh -v -count=1` on `6cd950c` gave
+`--- PASS: TestRefreshGrantKeepsNewTokenAndRevokesOld (0.02s)`.
+
+| AC | Tag | Covered by | Durable? |
+|---|---|---|---|
+| AC-1 200 + fields | MUST | TEST asserts 200 and decodes the body. It does NOT assert `token_type`/`expires_in`. | partial |
+| AC-2 RT1!=RT0 etc. | MUST | TEST only implicitly (the old row is revoked and the new one live, so they must differ). V1-C5 printed both. | implicit |
+| AC-3 new row live | MUST | TEST (`issued.Revoked`, `next.Revoked`) | yes |
+| AC-4 old row revoked | MUST | TEST (`!old.Revoked`). `RevokedAt` is NOT checked. | partial |
+| AC-5 TokenManager accepts AT1 | MUST | V1-C2 (throwaway); PROBE `AC-5 new AT err=<nil>`. TEST checks only the store flag, not the validator. | **no** |
+| AC-6 3-step chain | MUST | V1-C5 / V2-C5 did 2 steps (throwaway). TEST does 1 step. | **no** |
+| AC-7 fields/format carried | MUST | **NOT COVERED.** TEST uses the non-real format `u1:g1:oldrefresh` and never inspects the new row's UserID/GrantID/ClientID or the token regex. | no |
+| AC-8 scope carried | MUST | PROBE (fake store: `scope=a b`; real store: `scope=mcp`). TEST stores an EMPTY scope, so it cannot see a dropped scope. | **no** |
+| AC-9 30-day expiries | PRE | NOT COVERED | no |
+| AC-10 hashes at rest | PRE | NOT COVERED by this diff's evidence (`pkg/db` tests may cover it; not checked here) | ? |
+| AC-11 old AT rejected | MUST (consequence) | V1-C2/C4 (throwaway); PROBE `AC-11 old AT err=token has been revoked` | **no** |
+| AC-12 unknown token 401 | PRE | V1-C5 "garbage token: 401" | no |
+| AC-13 replayed RT0 401 | MUST | V1-C5, V2-C5 (throwaway) | **no** |
+| AC-14 expired 401 | PRE | **NOT COVERED** by anyone | no |
+| AC-15 other client 400, owner unaffected | MUST | V1-C5 ("c1 after c2's failed attempt: 200"); PROBE `S-20 c2 code=400` | **no** |
+| AC-16 client auth failures | PRE | NOT COVERED | no |
+| AC-17 empty refresh_token | PRE | PROBE `S-10 empty code=401 err=invalid_grant` | no |
+| AC-18 malformed spellings | PRE | PROBE S-5, S-8, S-12, S-13, S-16, S-25: all 401 `invalid_grant` as predicted | no |
+| AC-19 grant missing: 400, no revoke | PRE | PROBE `AC-19 code=400 err=invalid_grant revArgs=[]` | no |
+| AC-20 store fails: 500 and NO revoke | MUST | **NOT COVERED by TEST or by either verifier.** PROBE `AC-20 code=500 err=server_error revArgs=[]` | **no** |
+| AC-21 revoke fails: still 200 | PRE | V1 finding 2 (by reading); PROBE `AC-21 code=200 hasRT=true` | no |
+| AC-22 revoke arg == presented RT0 | MUST | TEST indirectly, since any other argument leaves the old row live or kills the new one. V1-C6 mutation `RevokeToken(newRefreshToken)` FIRED. PROBE `revArgs=[u1:g1:old]`. | yes (indirect) |
+| AC-23 real-DB regression, fails on main | MUST | TEST on real SQLite; V1-C1 ran it against main's token.go: `REFRESH-KILLS-NEW-TOKEN ... FAIL` | yes |
+| AC-24 mutation FIRED | MUST | V1-C6, V2-C6: `FIRED (control EQUIVALENT)`, restored to HEAD. Plus M2 and M3 FIRED (`--no-control`). | yes |
+| AC-25 suite green | MUST | V1-C2, V2-C2: `go test ./...` all ok, vet rc=0; CI test-sqlite, test-postgres and build green on 1460b6d | yes |
+| AC-26 concurrent replay | PRE | V1-C5 measured 2-8 of 20 succeed on the branch and 20/20 on main; PROBE `1/20` this run. **The race is real and unfixed.** | no |
+| AC-27 replay doesn't revoke RT1 | PRE gap | V1-C5 implicitly (a refresh with the new token returned 200 after the old-token replay) | no |
+| AC-28 lost-response retry => 401 | MUST (consequence) | same evidence as AC-13 | no |
+| AC-29 cookie path no rotation | PRE | V1 finding 3, V2 radius check (by reading) | n/a |
+| AC-30 scope not widened | PRE | PROBE `S-31 scope=admin code=200 scope=mcp` | no |
+| AC-31 resource ignored | PRE | NOT COVERED (code reading only, F8) | no |
+| AC-32 no extra DB calls | MUST | PROBE `calls=[GetClient GetTokenByRefreshToken GetGrant StoreToken RevokeToken]`, which is the same 5 calls as main's code by reading. No main-side run. | no |
+| AC-33 live: no 0.0s revokes, connectors survive | MUST | **NOT COVERED.** V2 states the fix is "not merged, not deployed, not confirmed live". | no |
+
+Spelling table, rows actually executed: S-5, S-8, S-10, S-12, S-13, S-16, S-20, S-24 (`S-24 query
+code=200`, confirming the lenient query-string acceptance), S-25, S-31 by PROBE, and S-1/S-18 by
+TEST plus V1. The remaining rows are code-reading verdicts only.
+
 
 ## 4. Gaps
-(pending)
+
+**MUST-ACs with no durable (committed-test) coverage.** These pass today per verifier or probe runs,
+but nothing stops them regressing:
+1. **AC-20**: `StoreToken` failure must not revoke the old token. Checked by NOBODY except my probe.
+   It is the most important of these: a future "simplification" that moves the revoke above the store
+   would log users out on any DB hiccup, and no test would notice.
+2. **AC-8**: scope carry-over. The committed test's token has an empty scope, so a dropped scope is invisible.
+3. **AC-7**: new row's UserID/GrantID/ClientID and the real token format. The test uses `u1:g1:oldrefresh`.
+4. **AC-5 / AC-11**: client-visible validity through `tokens.TokenManager` (verifier throwaway only).
+5. **AC-6 / AC-13 / AC-15 / AC-28**: multi-step chain, replay refusal, cross-client non-burn
+   (verifier throwaway only).
+6. **AC-32**: no call-count assertion.
+7. **AC-33**: not deployed, not live-verified, not owner-confirmed. No claim of "fixed" is supported yet.
+
+**Pre-existing defects this diff neither causes nor fixes** (backlog rows, not blockers for this diff):
+- G-2 AC-26: concurrent replay still mints several live families (non-atomic check-then-revoke, F9).
+- G-3 AC-27: no reuse detection. A replayed revoked token does not revoke the active descendant.
+- G-4 AC-11: the old ACCESS token now dies at refresh time because revocation is row-level (F3). This
+  is a behaviour change relative to main and standard for rotation, but a client holding the old
+  access token mid-refresh gets a 401. The owner should know.
+- G-5 AC-29: the cookie refresh path (`validatetoken.go refreshAccessToken`) never retires the old
+  refresh token, so rotation is not enforced there.
+- G-6 AC-21: revoke failure fails open (logged only).
+- G-7 F6 / AC-17 / S-10 / S-25 / S-26: status codes and `invalid_request` handling deviate from
+  RFC 6749 §5.2 (401 for `invalid_grant`, first-wins duplicates, empty treated as `invalid_grant`).
+- G-8 S-23: HTTP Basic client authentication is not supported (RFC 6749 §2.3.1).
+- G-9 S-24: `refresh_token` is accepted from the URL query string, which can put it into access logs.
+- G-10 F12: no `Cache-Control: no-store` on token responses (RFC 6749 §5.1).
+- G-11: the committed test runs on SQLite only (`db.New("")`). Production is Postgres. CI's
+  test-postgres job does not run this test against Postgres, as far as the evidence shows.
+
+**Process gaps.**
+- G-1: RFC 6749, RFC 3986, RFC 4648, RFC 8707, RFC 9700 and the OAuth 2.1 draft could NOT be opened
+  (proxy 403 on rfc-editor.org and ietf.org). Section citations in §2 are from memory and need
+  checking. The verdicts themselves come from the code and from probes, not from those documents.
+
