@@ -313,14 +313,17 @@ func (p *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 	accessToken := fmt.Sprintf("%s:%s:%s", tokenData.UserID, tokenData.GrantID, accessTokenSecret)
 
 	// Generate new refresh token
+	// EnterpriseDS fork: a NEW variable. Upstream reassigned `refreshToken` here, so the revoke below
+	// hit the token just issued instead of the old one: every refresh logged the client out
+	// (measured: 30/30 refreshed rows revoked 0.0s after creation). See refresh_rotation_test.go.
 	refreshTokenSecret := encryption.GenerateRandomString(32)
-	refreshToken = fmt.Sprintf("%s:%s:%s", tokenData.UserID, tokenData.GrantID, refreshTokenSecret)
+	newRefreshToken := fmt.Sprintf("%s:%s:%s", tokenData.UserID, tokenData.GrantID, refreshTokenSecret)
 	refreshTokenExpiresAt := time.Now().Add(RefreshTokenLifetime)
 
 	// Store new token in database (replaces the old one)
 	newTokenData := &types.TokenData{
 		AccessToken:           accessToken,
-		RefreshToken:          refreshToken,
+		RefreshToken:          newRefreshToken,
 		ClientID:              clientID,
 		UserID:                tokenData.UserID,
 		GrantID:               tokenData.GrantID,
@@ -348,7 +351,7 @@ func (p *Handler) handleRefreshTokenGrant(w http.ResponseWriter, r *http.Request
 		AccessToken:  accessToken,
 		TokenType:    "Bearer",
 		ExpiresIn:    int(AccessTokenLifetime.Seconds()),
-		RefreshToken: refreshToken,
+		RefreshToken: newRefreshToken,
 		Scope:        tokenData.Scope,
 	}
 
