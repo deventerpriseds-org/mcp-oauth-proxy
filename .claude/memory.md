@@ -30,3 +30,7 @@
 - Known behaviour change (G-4): a refresh now also invalidates the PREVIOUS access token (same row). Standard rotation.
 - PR #2 head 51ac223, CI green (sqlite, postgres, build). NOT merged, NOT deployed, NOT confirmed live.
 - Owner 2026-12-14 asked for the logouts to stop "whatever that option is"; the merge awaits his approval click.
+
+## 2026-12-15 -- MERGED + DEPLOYED (1cd3304)
+- PR #2 squash-merged with owner approval; image build run 49455479717; all 4 Container Apps on new revisions, probe 200.
+- NOT yet confirmed live by the owner. Follow-up: ACT:refresh-rotation-hardening (concurrent replay, reuse detection, cookie path).
